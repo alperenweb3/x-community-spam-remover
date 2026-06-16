@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "X Community Spam Remover",
+  "version": "1.0.0",
+  "description": "Detects crypto listing spam in X Communities and bans the author automatically.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["https://x.com/*", "https://twitter.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "X Community Spam Remover"
+  }
+}

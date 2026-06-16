@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>X Community Spam Remover</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117;
+      color: #e7e9ea;
+      width: 340px;
+      padding: 16px;
+    }
+    h1 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #16181c;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .row label { font-size: 14px; cursor: pointer; }
+    /* Toggle switch */
+    .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0;
+      background: #333;
+      border-radius: 24px;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    .slider:before {
+      content: "";
+      position: absolute;
+      left: 3px; top: 3px;
+      width: 18px; height: 18px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform .2s;
+    }
+    input:checked + .slider { background: #1d9bf0; }
+    input:checked + .slider:before { transform: translateX(18px); }
+
+    .stat { font-size: 13px; color: #71767b; }
+    .stat span { color: #1d9bf0; font-weight: 700; }
+
+    textarea {
+      width: 100%;
+      background: #16181c;
+      border: 1px solid #2f3336;
+      border-radius: 8px;
+      color: #e7e9ea;
+      font-size: 12px;
+      font-family: monospace;
+      padding: 10px;
+      resize: vertical;
+      min-height: 110px;
+      outline: none;
+    }
+    textarea:focus { border-color: #1d9bf0; }
+    .label-sm { font-size: 12px; color: #71767b; margin-bottom: 6px; display: block; }
+    button.save {
+      margin-top: 10px;
+      width: 100%;
+      background: #1d9bf0;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.save:active { background: #1a8cd8; }
+    .msg { font-size: 12px; color: #00ba7c; margin-top: 8px; min-height: 16px; }
+    button.community {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      background: #16181c;
+      color: #1d9bf0;
+      border: 1px solid #2f3336;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 12px;
+      text-align: left;
+    }
+    button.community:hover { background: #1d1f23; }
+    button.community svg { flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <h1>X Community Spam Remover</h1>
+
+  <button class="community" id="goCommunity">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="#1d9bf0"><path d="M12 11.25c-2.07 0-3.75-1.68-3.75-3.75S9.93 3.75 12 3.75s3.75 1.68 3.75 3.75-1.68 3.75-3.75 3.75zm0-6C10.76 5.25 9.75 6.26 9.75 7.5S10.76 9.75 12 9.75s2.25-1.01 2.25-2.25S13.24 5.25 12 5.25zm7.5 15.75H4.5v-1.5c0-3.31 2.69-6 6-6h3c3.31 0 6 2.69 6 6v1.5zm-13.45-1.5h11.9c-.37-2.15-2.27-3.75-4.45-3.75h-3c-2.18 0-4.08 1.6-4.45 3.75z"/></svg>
+    Go to Community
+  </button>
+
+  <div class="row">
+    <label for="toggle">Highlight spam &amp; show ban button</label>
+    <label class="switch">
+      <input type="checkbox" id="toggle">
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="row">
+    <span class="stat">Authors banned this session:&nbsp;<span id="count">0</span></span>
+  </div>
+
+  <label class="label-sm">Spam patterns (one regex per line):</label>
+  <textarea id="patterns" spellcheck="false"></textarea>
+  <button class="save" id="save">Save patterns</button>
+  <div class="msg" id="msg"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
