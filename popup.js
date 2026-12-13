@@ -1,59 +1,121 @@
-const COMMUNITY_URL = 'https://x.com/i/communities/2009788573893943463';
+const K = SR.KEYS;
 
-const KEY_ENABLED  = 'enabled';
-const KEY_PATTERNS = 'patterns';
-const KEY_COUNT    = 'bannedCount';
-
-const DEFAULT_PATTERNS = [
-  'moonshot\\.com/vote/',
-  'vote for .{1,60} to get listed on moonshot',
-  'get listed on moonshot',
-  '\\.pump\\b.*moonshot',
-];
-
-const toggle      = document.getElementById('toggle');
+const toggle       = document.getElementById('toggle');
 const communityBtn = document.getElementById('goCommunity');
-const countEl  = document.getElementById('count');
-const textarea = document.getElementById('patterns');
-const saveBtn  = document.getElementById('save');
-const msgEl    = document.getElementById('msg');
+const countEl      = document.getElementById('count');
+const resetBtn     = document.getElementById('reset');
+const patternsEl   = document.getElementById('patterns');
+const whitelistEl  = document.getElementById('whitelist');
+const communityEl  = document.getElementById('community');
+const saveBtn      = document.getElementById('save');
+const msgEl        = document.getElementById('msg');
+const logEl        = document.getElementById('log');
 
-// Load stored values
-chrome.storage.sync.get([KEY_ENABLED, KEY_PATTERNS, KEY_COUNT], result => {
-  toggle.checked  = !!result[KEY_ENABLED];
-  countEl.textContent = result[KEY_COUNT] || 0;
-  textarea.value  = (result[KEY_PATTERNS] || DEFAULT_PATTERNS).join('\n');
+function showMsg(text, ok = true) {
+  msgEl.style.color = ok ? '#00ba7c' : '#f4212e';
+  msgEl.textContent = text;
+  if (ok) setTimeout(() => { msgEl.textContent = ''; }, 2000);
+}
+
+function timeAgo(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function renderLog(log) {
+  logEl.replaceChildren();
+  if (!log || !log.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No bans yet.';
+    logEl.appendChild(li);
+    return;
+  }
+  for (const entry of log) {
+    const li = document.createElement('li');
+    const name = document.createElement('a');
+    name.textContent = entry.handle ? `@${entry.handle}` : '(unknown)';
+    name.href = entry.url || (entry.handle ? `https://x.com/${entry.handle}` : '#');
+    name.target = '_blank';
+    name.rel = 'noopener';
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = timeAgo(entry.at);
+    li.append(name, time);
+    logEl.appendChild(li);
+  }
+}
+
+function isValidCommunityUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' &&
+      ['x.com', 'twitter.com'].includes(u.hostname) &&
+      u.pathname.startsWith('/i/communities/');
+  } catch { return false; }
+}
+
+// ── Load ─────────────────────────────────────────────────────────────────────
+
+chrome.storage.sync.get([K.ENABLED, K.PATTERNS, K.WHITELIST, K.COMMUNITY, K.COUNT], r => {
+  toggle.checked      = !!r[K.ENABLED];
+  countEl.textContent = r[K.COUNT] || 0;
+  patternsEl.value    = (r[K.PATTERNS] || SR.DEFAULT_PATTERNS).join('\n');
+  whitelistEl.value   = (r[K.WHITELIST] || []).map(h => '@' + h).join('\n');
+  communityEl.value   = r[K.COMMUNITY] || SR.DEFAULT_COMMUNITY_URL;
 });
 
-// Open community in current tab (keeps popup closed automatically)
+chrome.storage.local.get([K.LOG], r => renderLog(r[K.LOG]));
+
+// Live-update while the popup is open.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && K.COUNT in changes) countEl.textContent = changes[K.COUNT].newValue || 0;
+  if (area === 'local' && K.LOG in changes) renderLog(changes[K.LOG].newValue);
+});
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
 communityBtn.addEventListener('click', () => {
-  chrome.tabs.update({ url: COMMUNITY_URL });
-  window.close();
+  chrome.storage.sync.get([K.COMMUNITY], r => {
+    chrome.tabs.update({ url: r[K.COMMUNITY] || SR.DEFAULT_COMMUNITY_URL });
+    window.close();
+  });
 });
 
-// Toggle enable/disable
 toggle.addEventListener('change', () => {
-  chrome.storage.sync.set({ [KEY_ENABLED]: toggle.checked });
+  chrome.storage.sync.set({ [K.ENABLED]: toggle.checked });
 });
 
-// Save patterns
+resetBtn.addEventListener('click', () => {
+  chrome.storage.sync.set({ [K.COUNT]: 0 });
+  chrome.storage.local.set({ [K.LOG]: [] });
+  showMsg('Counter reset.');
+});
+
 saveBtn.addEventListener('click', () => {
-  const patterns = textarea.value
+  const patterns = patternsEl.value
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean);
 
-  // Validate each line is a valid regex
-  const invalid = patterns.filter(p => { try { new RegExp(p); return false; } catch { return true; } });
-  if (invalid.length) {
-    msgEl.style.color = '#f4212e';
-    msgEl.textContent = `Invalid regex: ${invalid[0]}`;
-    return;
+  const invalid = patterns.find(p => { try { new RegExp(p); return false; } catch { return true; } });
+  if (invalid) return showMsg(`Invalid regex: ${invalid}`, false);
+  if (!patterns.length) return showMsg('Add at least one pattern.', false);
+
+  const community = communityEl.value.trim() || SR.DEFAULT_COMMUNITY_URL;
+  if (!isValidCommunityUrl(community)) {
+    return showMsg('Community URL must look like https://x.com/i/communities/…', false);
   }
 
-  chrome.storage.sync.set({ [KEY_PATTERNS]: patterns }, () => {
-    msgEl.style.color = '#00ba7c';
-    msgEl.textContent = 'Saved!';
-    setTimeout(() => { msgEl.textContent = ''; }, 2000);
-  });
+  const whitelist = SR.parseHandles(whitelistEl.value);
+  whitelistEl.value = whitelist.map(h => '@' + h).join('\n');
+
+  chrome.storage.sync.set({
+    [K.PATTERNS]:  patterns,
+    [K.WHITELIST]: whitelist,
+    [K.COMMUNITY]: community,
+  }, () => showMsg('Saved!'));
 });

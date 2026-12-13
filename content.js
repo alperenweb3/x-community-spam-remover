@@ -1,16 +1,8 @@
-const KEY_ENABLED  = 'enabled';
-const KEY_PATTERNS = 'patterns';
-const KEY_COUNT    = 'bannedCount';
-
-const DEFAULT_PATTERNS = [
-  'moonshot\\.com/vote/',
-  'vote for .{1,60} to get listed on moonshot',
-  'get listed on moonshot',
-  '\\.pump\\b.*moonshot',
-];
+const K = SR.KEYS;
 
 let isEnabled    = false;
-let spamPatterns = DEFAULT_PATTERNS;
+let compiled     = compilePatterns(SR.DEFAULT_PATTERNS);
+let whitelist    = new Set();
 let queue        = [];
 let running      = false;
 
@@ -18,6 +10,13 @@ let running      = false;
 
 const style = document.createElement('style');
 style.textContent = `
+  article.sr-flagged {
+    box-shadow: inset 3px 0 0 #f4212e;
+    background-color: rgba(244, 33, 46, 0.06);
+  }
+  article.sr-banned {
+    opacity: 0.45;
+  }
   .sr-ban-btn {
     display: inline-flex;
     align-items: center;
@@ -36,6 +35,10 @@ style.textContent = `
   .sr-ban-btn:hover {
     background: rgba(244, 33, 46, 0.12);
   }
+  .sr-ban-btn[data-state="queued"] {
+    cursor: wait;
+    opacity: 0.6;
+  }
   .sr-ban-btn[data-state="processing"] {
     cursor: not-allowed;
     opacity: 0.5;
@@ -53,29 +56,58 @@ document.head.appendChild(style);
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-async function loadSettings() {
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Compile once, not per article. An invalid pattern falls back to a literal match.
+function compilePatterns(list) {
+  return (list || []).map(p => {
+    try { return new RegExp(p, 'i'); }
+    catch { return new RegExp(escapeRegex(p), 'i'); }
+  });
+}
+
+function loadSettings() {
   return new Promise(resolve => {
-    chrome.storage.sync.get([KEY_ENABLED, KEY_PATTERNS], result => {
-      isEnabled    = !!result[KEY_ENABLED];
-      spamPatterns = result[KEY_PATTERNS] || DEFAULT_PATTERNS;
+    chrome.storage.sync.get([K.ENABLED, K.PATTERNS, K.WHITELIST], r => {
+      isEnabled = !!r[K.ENABLED];
+      compiled  = compilePatterns(r[K.PATTERNS] || SR.DEFAULT_PATTERNS);
+      whitelist = new Set(r[K.WHITELIST] || []);
       resolve();
     });
   });
 }
 
-chrome.storage.onChanged.addListener(changes => {
-  if (KEY_ENABLED  in changes) isEnabled    = changes[KEY_ENABLED].newValue;
-  if (KEY_PATTERNS in changes) spamPatterns = changes[KEY_PATTERNS].newValue;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync') return;
+  let rescan = false;
+  if (K.ENABLED in changes)   { isEnabled = !!changes[K.ENABLED].newValue; rescan = true; }
+  if (K.PATTERNS in changes)  { compiled  = compilePatterns(changes[K.PATTERNS].newValue || SR.DEFAULT_PATTERNS); rescan = true; }
+  if (K.WHITELIST in changes) { whitelist = new Set(changes[K.WHITELIST].newValue || []); rescan = true; }
+  if (rescan) resetAndRescan();
 });
 
 // ── Spam detection ────────────────────────────────────────────────────────────
 
+function getAuthorHandle(article) {
+  for (const a of article.querySelectorAll('[data-testid="User-Name"] a[href^="/"]')) {
+    const m = a.getAttribute('href').match(/^\/([A-Za-z0-9_]{1,15})$/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function getPostUrl(article) {
+  const a = article.querySelector('a[href*="/status/"] time')?.closest('a');
+  return a ? a.href : null;
+}
+
 function isSpam(article) {
+  const handle = getAuthorHandle(article);
+  if (handle && whitelist.has(handle.toLowerCase())) return false;
   const text = article.textContent;
-  return spamPatterns.some(pat => {
-    try { return new RegExp(pat, 'i').test(text); }
-    catch { return text.toLowerCase().includes(pat.toLowerCase()); }
-  });
+  return compiled.some(re => re.test(text));
 }
 
 // ── DOM helpers ───────────────────────────────────────────────────────────────
@@ -132,9 +164,26 @@ async function waitForDoneButton(timeoutMs = 6000) {
   return null;
 }
 
+// ── Stats ─────────────────────────────────────────────────────────────────────
+
+function recordBan(handle, url) {
+  chrome.storage.sync.get([K.COUNT], r => {
+    chrome.storage.sync.set({ [K.COUNT]: (r[K.COUNT] || 0) + 1 });
+  });
+  chrome.storage.local.get([K.LOG], r => {
+    const log = r[K.LOG] || [];
+    log.unshift({ handle, url, at: Date.now() });
+    chrome.storage.local.set({ [K.LOG]: log.slice(0, SR.LOG_LIMIT) });
+  });
+}
+
 // ── Core ban action ───────────────────────────────────────────────────────────
 
 async function processArticle(article) {
+  // Read these before the menu opens; the article may re-render afterwards.
+  const handle = getAuthorHandle(article);
+  const url    = getPostUrl(article);
+
   const caret = article.querySelector('button[data-testid="caret"]');
   if (!caret) return false;
   caret.click();
@@ -156,10 +205,7 @@ async function processArticle(article) {
   const doneBtn = await waitForDoneButton(6000);
   if (doneBtn) doneBtn.click();
 
-  chrome.storage.sync.get([KEY_COUNT], r => {
-    chrome.storage.sync.set({ [KEY_COUNT]: (r[KEY_COUNT] || 0) + 1 });
-  });
-
+  recordBan(handle, url);
   return true;
 }
 
@@ -174,7 +220,6 @@ async function drainQueue() {
     if (!article.isConnected) continue;
 
     btn.dataset.state = 'processing';
-    // Swap to spinner SVG while processing
     btn.innerHTML = spinnerSVG();
 
     try {
@@ -183,6 +228,7 @@ async function drainQueue() {
         btn.dataset.state = 'done';
         btn.innerHTML = checkSVG();
         btn.title = 'Banned';
+        article.classList.add('sr-banned');
       } else {
         btn.dataset.state = '';
         btn.innerHTML = banSVG();
@@ -195,7 +241,7 @@ async function drainQueue() {
       btn.innerHTML = banSVG();
     }
 
-    await sleep(2000);
+    if (queue.length > 0) await sleep(2000);
   }
 
   running = false;
@@ -204,7 +250,6 @@ async function drainQueue() {
 // ── Button injection ──────────────────────────────────────────────────────────
 
 function injectBanButton(article) {
-  // Guard against double injection on re-scans
   if (article.querySelector('.sr-ban-btn')) return;
 
   // The action bar (reply/repost/like row) is always visible and unclipped.
@@ -213,21 +258,24 @@ function injectBanButton(article) {
   const actionBar = article.querySelector('[role="group"]');
   if (!actionBar) return;
 
+  const handle = getAuthorHandle(article);
   const btn = document.createElement('button');
   btn.className = 'sr-ban-btn';
-  btn.title     = 'Ban spammer from Community';
+  btn.title     = handle ? `Ban @${handle} from Community` : 'Ban spammer from Community';
   btn.innerHTML = banSVG();
 
   btn.addEventListener('click', e => {
     e.stopPropagation();
     e.preventDefault();
-    if (btn.dataset.state === 'processing' || btn.dataset.state === 'done') return;
+    if (btn.dataset.state) return; // queued, processing or done
+    btn.dataset.state = 'queued';
+    btn.title = 'Queued…';
     queue.push({ article, btn });
     drainQueue();
   });
 
-  // Wrap in a flex-centered div so it aligns with the other action buttons
   const wrapper = document.createElement('div');
+  wrapper.className = 'sr-ban-wrap';
   wrapper.style.cssText = 'display:flex;align-items:center;justify-content:center;';
   wrapper.appendChild(btn);
   actionBar.appendChild(wrapper);
@@ -263,9 +311,23 @@ function scan() {
     article.dataset.srChecked = '1';
 
     if (isSpam(article)) {
+      article.classList.add('sr-flagged');
       injectBanButton(article);
     }
   }
+}
+
+// Clear flags and buttons (except bans that are queued, running or finished)
+// so the page reflects new settings right away, then scan again.
+function resetAndRescan() {
+  for (const article of document.querySelectorAll('article[data-sr-checked]')) {
+    const btn = article.querySelector('.sr-ban-btn');
+    if (btn && btn.dataset.state) continue;
+    btn?.closest('.sr-ban-wrap')?.remove();
+    article.classList.remove('sr-flagged');
+    delete article.dataset.srChecked;
+  }
+  scan();
 }
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
@@ -276,9 +338,5 @@ function scan() {
   scan();
 })();
 
-// Expose a manual re-scan trigger for debugging (accessible from DevTools console)
-window.__srRescan = () => {
-  document.querySelectorAll('article[data-testid="tweet"][data-sr-checked]')
-    .forEach(a => delete a.dataset.srChecked);
-  scan();
-};
+// Manual re-scan from the DevTools console.
+window.__srRescan = resetAndRescan;

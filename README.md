@@ -5,12 +5,15 @@ A Chrome extension (Manifest V3) that helps X (Twitter) Community moderators get
 ## Features
 
 - **Spam detection with regex**: every post on the page is checked against a list of regular expressions you can edit.
+- **Highlighting**: matching posts get a red stripe and a light red background, so they stand out while you scroll.
+- **Whitelist**: posts from accounts you list (your mods, trusted members) are never flagged.
 - **One-click ban**: posts that match get a red 🚫 button in their action bar (next to reply / repost / like). One click opens the post menu, chooses *Ban from Community*, picks the *Keep posts on topic* reason and confirms.
 - **Queued bans**: you can click several ban buttons quickly. They are queued and run one at a time, with a 2-second pause between them, so the UI doesn't get overwhelmed.
-- **Status on the button**: a spinner while the ban runs, a green check when it's done, and a reset with a "try again" tooltip if it fails.
-- **Ban counter**: the popup shows how many authors you have banned.
-- **Pattern editor**: add or change patterns in the popup. Each line is checked as a valid regex before saving.
-- **Go to Community** shortcut in the popup.
+- **Status on the button**: dimmed while queued, a spinner while the ban runs, a green check when it's done (the post is also faded), and a reset with a "try again" tooltip if it fails.
+- **Ban counter & recent bans**: the popup shows the total number of bans and a list of the last 50 banned accounts with links to their posts. Both can be reset.
+- **Live settings**: turning the extension on or off, or changing patterns or the whitelist, updates the page immediately, no reload needed.
+- **Settings editor**: edit patterns (each line is checked as a valid regex), the whitelist and your Community URL in the popup.
+- **Go to Community** shortcut that opens the Community URL you set.
 - Settings are saved with `chrome.storage.sync`, so they follow your Chrome profile.
 
 ## Default spam patterns
@@ -45,14 +48,17 @@ Matching is case-insensitive and runs on the full text of the post.
 4. Scroll the feed. Posts that match get the red ban button.
 5. Click the button on each spam post. The extension takes care of the rest.
 
-To change what counts as spam, edit the patterns in the popup (one regex per line) and click **Save patterns**. Changes apply right away to posts that haven't been scanned yet. To scan the posts already on the page again, reload it or run `__srRescan()` in the DevTools console.
+To change what counts as spam, edit the patterns in the popup (one regex per line) and click **Save settings**. The page is re-scanned right away. You can also trigger a re-scan from the DevTools console with `__srRescan()`.
 
 ## Configuration
 
+Spam patterns, the whitelist and the Community URL are set in the popup. Everything else lives in code:
+
 | What | Where |
 | --- | --- |
-| Community opened by "Go to Community" | `COMMUNITY_URL` in `popup.js` |
-| Default spam patterns | `DEFAULT_PATTERNS` in both `popup.js` and `content.js` |
+| Default Community URL | `DEFAULT_COMMUNITY_URL` in `defaults.js` |
+| Default spam patterns | `DEFAULT_PATTERNS` in `defaults.js` |
+| Number of recent bans kept | `LOG_LIMIT` in `defaults.js` |
 | Delay between queued bans | `await sleep(2000)` in `drainQueue()` in `content.js` |
 | Ban reason | `'Keep posts on topic'` in `processArticle()` in `content.js` |
 
@@ -61,11 +67,12 @@ To change what counts as spam, edit the patterns in the popup (one regex per lin
 ```
 content.js
  ├─ MutationObserver ──> scan()  checks each new article[data-testid="tweet"] once
- ├─ isSpam()                     tests the post text against the regex list
- ├─ injectBanButton()            adds the button to the post's [role="group"] action bar
+ ├─ isSpam()                     skips whitelisted authors, tests the text against pre-compiled regexes
+ ├─ injectBanButton()            highlights the post, adds the button to its [role="group"] action bar
+ ├─ storage.onChanged ──> resetAndRescan()   applies new settings to the page right away
  └─ drainQueue() ──> processArticle()
         caret menu ──> /remove_community_member/ link
-        ──> "Keep posts on topic" ──> "Done" ──> counter +1
+        ──> "Keep posts on topic" ──> "Done" ──> counter +1, recent-bans log
 ```
 
 The button goes in the bottom action bar on purpose: the top-right area where the caret menu sits uses `overflow: hidden` and would cut off injected elements.
@@ -73,15 +80,16 @@ The button goes in the bottom action bar on purpose: the top-right area where th
 ## Project structure
 
 ```
-├── manifest.json   # MV3 manifest: permissions, content script, popup
-├── content.js      # Detection, button injection and the ban automation on x.com
-├── popup.html      # Popup UI: toggle, counter, pattern editor
+├── manifest.json   # MV3 manifest: permissions, content scripts, popup
+├── defaults.js     # Shared storage keys, default patterns and helpers
+├── content.js      # Detection, highlighting, button injection and the ban automation on x.com
+├── popup.html      # Popup UI: toggle, counter, settings, recent bans
 └── popup.js        # Popup logic and storage
 ```
 
 ## Permissions
 
-- `storage`: saves the on/off state, patterns and ban counter.
+- `storage`: saves your settings (synced) and the recent-bans list (local only).
 - `tabs`: lets "Go to Community" open the Community in the current tab.
 - Host access to `x.com` and `twitter.com`: needed to run the content script there.
 
@@ -92,7 +100,6 @@ The extension collects no data and makes no network requests of its own. Everyth
 - It depends on X's current markup (`data-testid` attributes, button labels such as *Keep posts on topic* and *Done*, the `h2#modal-header` heading). If X changes its UI, the selectors in `content.js` may need updating.
 - Button labels are matched in English, so the X interface should be set to English.
 - Bans happen only when you click. Nothing is banned automatically, so you always get to confirm a match first.
-- Despite the "this session" label in the popup, the ban counter is kept in synced storage and stays between browser sessions.
 
 ## Disclaimer
 

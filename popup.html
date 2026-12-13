@@ -95,6 +95,27 @@
     }
     button.community:hover { background: #1d1f23; }
     button.community svg { flex-shrink: 0; }
+    .stat-row { display:flex; align-items:center; justify-content:space-between; width:100%; }
+    button.link {
+      background:none; border:none; color:#71767b; font-size:12px; cursor:pointer; text-decoration:underline;
+    }
+    button.link:hover { color:#e7e9ea; }
+    input[type="url"] {
+      width:100%; background:#16181c; border:1px solid #2f3336; border-radius:8px;
+      color:#e7e9ea; font-size:12px; font-family:monospace; padding:9px 10px; outline:none;
+    }
+    input[type="url"]:focus { border-color:#1d9bf0; }
+    .field { margin-bottom:12px; }
+    textarea.small { min-height:60px; }
+    details { background:#16181c; border-radius:10px; padding:10px 14px; margin-top:12px; }
+    summary { font-size:13px; cursor:pointer; color:#e7e9ea; }
+    #log { list-style:none; margin-top:8px; max-height:160px; overflow-y:auto; }
+    #log li { display:flex; justify-content:space-between; font-size:12px; padding:4px 0; border-bottom:1px solid #2f3336; }
+    #log li:last-child { border-bottom:none; }
+    #log a { color:#1d9bf0; text-decoration:none; }
+    #log a:hover { text-decoration:underline; }
+    #log .time { color:#71767b; }
+    #log .empty { color:#71767b; }
   </style>
 </head>
 <body>
@@ -114,14 +135,36 @@
   </div>
 
   <div class="row">
-    <span class="stat">Authors banned this session:&nbsp;<span id="count">0</span></span>
+    <div class="stat-row">
+      <span class="stat">Authors banned (total):&nbsp;<span id="count">0</span></span>
+      <button class="link" id="reset" title="Reset counter and recent bans">Reset</button>
+    </div>
   </div>
 
-  <label class="label-sm">Spam patterns (one regex per line):</label>
-  <textarea id="patterns" spellcheck="false"></textarea>
-  <button class="save" id="save">Save patterns</button>
+  <div class="field">
+    <label class="label-sm" for="patterns">Spam patterns (one regex per line):</label>
+    <textarea id="patterns" spellcheck="false"></textarea>
+  </div>
+
+  <div class="field">
+    <label class="label-sm" for="whitelist">Never flag these accounts (handles, one per line):</label>
+    <textarea id="whitelist" class="small" spellcheck="false" placeholder="@yourmod"></textarea>
+  </div>
+
+  <div class="field">
+    <label class="label-sm" for="community">Community URL:</label>
+    <input type="url" id="community" spellcheck="false" placeholder="https://x.com/i/communities/...">
+  </div>
+
+  <button class="save" id="save">Save settings</button>
   <div class="msg" id="msg"></div>
 
+  <details>
+    <summary>Recent bans</summary>
+    <ul id="log"></ul>
+  </details>
+
+  <script src="defaults.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
